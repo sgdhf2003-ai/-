@@ -365,20 +365,21 @@ document.querySelector("#loginForm")?.addEventListener("submit", async (event) =
   submitButton.textContent = "登入中...";
 
   try {
-    const loginUrl = new URL(apiUrl);
-    loginUrl.searchParams.set("action", "login");
-    loginUrl.searchParams.set("username", username);
-    loginUrl.searchParams.set("password", password);
-    
     const storedLineUserId = localStorage.getItem("lineUserId");
-    if (storedLineUserId) {
-      loginUrl.searchParams.set("lineUserId", storedLineUserId);
+    let response;
+    if (apiUrl === DEFAULT_CLOUD_API_URL) {
+      const loginPayload = {action:"login", username, password};
+      if (storedLineUserId) loginPayload.lineUserId = storedLineUserId;
+      response = await fetch(apiUrl, {method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(loginPayload),cache:"no-store"});
+    } else {
+      // Preserve existing non-default deployments during this owner-only pilot.
+      const loginUrl = new URL(apiUrl);
+      loginUrl.searchParams.set("action", "login");
+      loginUrl.searchParams.set("username", username);
+      loginUrl.searchParams.set("password", password);
+      if (storedLineUserId) loginUrl.searchParams.set("lineUserId", storedLineUserId);
+      response = await fetch(loginUrl.toString(), {method:"GET",cache:"no-store"});
     }
-    
-    const response = await fetch(loginUrl.toString(), {
-      method: "GET",
-      cache: "no-store"
-    });
     const text = await response.text();
     let result;
     try {
