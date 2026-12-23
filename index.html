@@ -269,6 +269,13 @@
               <h1>保留物品</h1>
             </div>
           </div>
+          <section id="n04ReviewPanel" class="info-card" hidden>
+            <h2>拍照保留單｜待核對草稿</h2>
+            <p>先出貨／加工、同批保留、總需求分開；核對草稿不扣庫存。</p>
+            <button id="n04ReviewLoad" type="button" class="secondary-button">讀取 OCR 草稿</button>
+            <p id="n04ReviewMessage" aria-live="polite"></p>
+            <div id="n04ReviewList" class="list"></div>
+          </section>
           <form class="entry-form" id="holdForm">
             <label>
               <span class="holds-label-store">店家</span>
@@ -1002,5 +1009,6 @@
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="store-data.js?v=20260711-task-dashboard-v12"></script>
     <script src="app.js?v=20260711-task-dashboard-v12"></script>
+    <script src="n04-ocr-review.js?v=20261223-review"></script>
   </body>
 </html>

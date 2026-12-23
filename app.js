@@ -437,6 +437,7 @@ document.querySelector("#loginSaveApiButton")?.addEventListener("click", () => {
 });
 
 function performLogout() {
+  if (typeof n04ReviewReset_ === "function") n04ReviewReset_();
   if (state.currentUser) {
     state.currentUser.sessionToken = null;
   }
@@ -1203,6 +1204,7 @@ document.addEventListener("click", (event) => {
 });
 
 function render() {
+  if (typeof n04ReviewSyncAccess_ === "function") n04ReviewSyncAccess_();
   applyQuickShortcutSetting();
   const loginView = document.querySelector("#loginView");
   const userPill = document.querySelector("#userDisplayName");
