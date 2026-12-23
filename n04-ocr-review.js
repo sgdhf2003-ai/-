@@ -15,6 +15,12 @@ function n04ReviewReset_(){
 function n04ReviewEl_(tag,text){
   const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);return e;
 }
+function n04ReviewTimingLine_(d){
+  const t=d.reservationTiming;
+  if(!t||!t.holdDate||!t.expiresAt||!t.reminderAt)return n04ReviewEl_("p","保留期限：單據日期待核對；不使用上傳日期或到貨日期。");
+  const basis=t.source==="documentHoldDate"?"單據保留日":"單據日期";
+  return n04ReviewEl_("p","預設兩個月（尚未正式保留）："+basis+" "+t.holdDate+" ｜ 到期 "+t.expiresAt+" ｜ 提醒 "+t.reminderAt+(t.requiresDateReview?" ｜ 單據有特殊期限，請確認後再建單。":""));
+}
 function n04ReviewDocumentCard_(d){
   const card=n04ReviewEl_("article");card.className="info-card";
   card.append(n04ReviewEl_("h3",(d.storeName||"店家待核對")+" · "+d.items.length+" 項單據"),
@@ -22,6 +28,7 @@ function n04ReviewDocumentCard_(d){
     n04ReviewEl_("p","負責業務："+(d.salesOwner||"待配對（未指定）")),
     n04ReviewEl_("p","工地："+(d.documentAddress||"待核對")),
     n04ReviewEl_("strong","印刷數量不是正式保留量；先確認單據內容，不會扣庫存。"));
+  card.append(n04ReviewTimingLine_(d));
   const form=n04ReviewEl_("form");form.className="entry-form";
   const fields=[];
   for(const item of d.items){
@@ -52,6 +59,7 @@ function n04ReviewCard_(d){
   const card=n04ReviewEl_("article");card.className="info-card";
   card.append(n04ReviewEl_("h3",d.storeName+" · "+d.productCode),n04ReviewEl_("p","負責業務："+d.salesOwner+" ｜ "+(d.spec||"規格待核對")),n04ReviewEl_("p","交貨地點："+(d.deliveryLocation||"待核對")),n04ReviewEl_("p","工地："+(d.documentAddress||"待核對")),n04ReviewEl_("p","到貨："+(d.deliveryDate||"待核對")));
   if(d.processingHint)card.append(n04ReviewEl_("strong","疑似先送加工，再保留同批。"));
+  card.append(n04ReviewTimingLine_(d));
   const form=n04ReviewEl_("form");form.className="entry-form";
   const num=(label,value)=>{const l=n04ReviewEl_("label",label),i=n04ReviewEl_("input");i.type="number";i.min="0";i.max="5000";i.step="1";i.required=true;i.inputMode="numeric";if(value!==null)i.value=String(value);l.append(i);form.append(l);return i;};
   const ship=num(d.processingHint?"先送加工片數":"先出貨片數",d.dispatchQuantity), hold=num("同批保留片數",d.sameLotReserveQuantity);
