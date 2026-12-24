@@ -2062,6 +2062,20 @@ async function sendCloudWriteWithResponse_(payload = {}) {
 }
 
 async function sendCloudRead() {
+  // Official manager: existing authenticated, read-only owner endpoint. Never fall back to the legacy initializer.
+  if (getCloudApiUrl() === DEFAULT_CLOUD_API_URL) {
+    const token = state.currentUser?.sessionToken;
+    if (!token || state.currentUser?.id !== "user-hao" || state.currentUser?.role !== "admin") {
+      throw new Error("請使用原本豪帳號登入後再同步。");
+    }
+    const result = await sendCloudWriteWithResponse_({action:"readAllOwnerAuthenticated",sessionToken:token});
+    if (state.currentUser?.sessionToken !== token) throw new Error("登入狀態已變更，請重新登入。");
+    if (!result.ok || result.ownerReadOnly !== true ||
+        !["stores","holds","projects","samples","complaints","tasks"].every(k => Array.isArray(result[k]))) {
+      throw new Error(result.message || "正式資料尚未同步；原本資料保留不變。");
+    }
+    return result;
+  }
   try {
     const response = await fetch(getCloudApiUrl(), {
       method: "GET",
@@ -3268,7 +3282,7 @@ if (state.currentUser && initialView) {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./service-worker.js?v=20260911-cross-origin-fix-v1").catch(() => {});
+    navigator.serviceWorker.register("./service-worker.js?v=20261224-owner-sync-v1").catch(() => {});
   });
   
   let refreshing = false;

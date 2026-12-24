@@ -144,7 +144,7 @@ async function n04ReviewLoad_(){
   const token=n04ReviewIdentity_,epoch=++n04ReviewEpoch_,list=document.getElementById("n04ReviewList"),msg=document.getElementById("n04ReviewMessage");
   list.replaceChildren();msg.textContent="讀取草稿中…";
   try{const r=await n04ReviewRequest_({action:"listOcrDraftReview"},token);if(epoch!==n04ReviewEpoch_||token!==n04ReviewIdentity_)return;if(!r.ok||!Array.isArray(r.drafts))throw Error("READ_FAILED");for(const d of r.drafts)list.append(n04ReviewCard_(d,r.storeOptions||[]));msg.textContent=r.drafts.length?"請核對單據品項與數量（未正式保留）":"目前沒有待核對草稿。";}
-  catch(e){if(epoch===n04ReviewEpoch_)msg.textContent="無法讀取草稿，原保留功能仍正常。";}
+  catch(e){if(epoch===n04ReviewEpoch_)msg.textContent="無法讀取草稿，請重新登入後重試；草稿資料未因讀取失敗而刪除。";}
 }
 document.getElementById("n04ReviewLoad")?.addEventListener("click",n04ReviewLoad_);
 n04ReviewSyncAccess_();

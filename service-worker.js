@@ -1,10 +1,10 @@
 
-const CACHE_NAME = "jingyang-manager-pwa-v55-task-dashboard-v13";
+const CACHE_NAME = "jingyang-manager-pwa-v56-owner-readonly-sync";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css?v=20260711-task-dashboard-v12",
-  "./app.js?v=20260711-task-dashboard-v12",
+  "./app.js?v=20261224-owner-sync-v1",
   "./store-data.js?v=20260711-task-dashboard-v12",
   "./manifest.webmanifest?v=20260711-task-dashboard-v12",
   "./icons/icon.svg",
