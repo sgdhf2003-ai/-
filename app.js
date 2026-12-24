@@ -3282,7 +3282,7 @@ if (state.currentUser && initialView) {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./service-worker.js?v=20261224-owner-sync-v1").catch(() => {});
+    navigator.serviceWorker.register("./service-worker.js?v=20261224-area-policy-v1").catch(() => {});
   });
   
   let refreshing = false;

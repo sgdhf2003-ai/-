@@ -19,7 +19,7 @@ function n04ReviewTimingLine_(d){
   const t=d.reservationTiming;
   if(!t||!t.holdDate||!t.expiresAt||!t.reminderAt)return n04ReviewEl_("p","保留期限：單據日期待核對；不使用上傳日期或到貨日期。");
   const basis=t.source==="documentHoldDate"?"單據保留日":"單據日期";
-  return n04ReviewEl_("p","預設兩個月（尚未正式保留）："+basis+" "+t.holdDate+" ｜ 到期 "+t.expiresAt+" ｜ 提醒 "+t.reminderAt+(t.requiresDateReview?" ｜ 單據有特殊期限，請確認後再建單。":""));
+  return n04ReviewEl_("p","單據日期："+basis+" "+t.holdDate+" ｜ 保留期限依合計坪數及收訂狀態重新計算"+(t.requiresDateReview?" ｜ 單據有特殊期限，請確認。":""));
 }
 function n04FormalDatePreview_(value){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return "";
@@ -29,7 +29,7 @@ function n04FormalDatePreview_(value){
 function n04FormalHoldForm_(d,stores){
   if(!Array.isArray(stores)||!stores.length)return n04ReviewEl_("p","正式建單目前尚未開放。");
   const panel=n04ReviewEl_("details");panel.className="info-card";
-  panel.append(n04ReviewEl_("summary","轉正式保留單（本人核對）"),n04ReviewEl_("p","確認實際要保留的片數，非整張印刷訂購量。0 代表此品項不保留。正式建單不額外扣 ERP 庫存，LINE 業務通知待接線。"));
+  panel.append(n04ReviewEl_("summary","正式保留／直接報備（核對）"),n04ReviewEl_("p","確認實際片數；0 代表此品項不保留。系統依庫存表換算坪數；超過 10 坪未收訂最多保留 7 天。直接報備不建立保留。"));
   const form=n04ReviewEl_("form");form.className="entry-form";panel.append(form);
   const label=(name,input)=>{const l=n04ReviewEl_("label",name);l.append(input);form.append(l);return input;};
   const search=n04ReviewEl_("input");search.type="search";search.placeholder="輸入店名／編號搜尋";label("搜尋店家",search);
@@ -38,10 +38,12 @@ function n04FormalHoldForm_(d,stores){
     for(const st of stores){if(term&&![(st.name||""),(st.code||""),(st.owner||"")].join(" ").toLowerCase().includes(term)&&st.id!==old)continue;const o=n04ReviewEl_("option",st.name+" ｜ "+(st.owner||"未指定")+" ｜ "+(st.code||""));o.value=st.id;sel.append(o);}if(stores.some(st=>st.id===old))sel.value=old;};
   search.addEventListener("input",draw);draw();
   const date=n04ReviewEl_("input");date.type="date";date.required=true;date.value=d.reservationTiming?.holdDate||"";label("單據保留日期／填單日",date);
-  const preview=n04ReviewEl_("p",n04FormalDatePreview_(date.value)||"請依原始單據核對日期");form.append(preview);date.addEventListener("input",()=>preview.textContent=n04FormalDatePreview_(date.value)||"請依原始單據核對日期");
+  const preview=n04ReviewEl_("p","確認時自動核算坪數與期限。");preview.setAttribute("aria-live","polite");form.append(preview);
   let specialDate=null,specialCheck=null;
   if(d.reservationTiming?.specialTerm){specialDate=n04ReviewEl_("input");specialDate.type="date";specialDate.required=true;label("特殊期限：依單據填寫實際到期日",specialDate);specialCheck=n04ReviewEl_("input");specialCheck.type="checkbox";specialCheck.required=true;label("我已核對單據特殊期限",specialCheck);}
-  const status=n04ReviewEl_("select");status.required=true;for(const v of ["","已收訂","未收訂"]){const o=n04ReviewEl_("option",v||"請選收訂狀態");o.value=v;status.append(o);}label("收訂狀態",status);
+  const status=n04ReviewEl_("select");status.required=true;for(const v of ["","已收訂","未收訂","直接報備"]){const o=n04ReviewEl_("option",v||"請選收訂狀態");o.value=v;status.append(o);}label("收訂／處理方式",status);
+  status.addEventListener("change",()=>{const report=status.value==="直接報備";if(specialDate)specialDate.required=!report;if(specialCheck)specialCheck.required=!report;});
+  const manualBox=n04ReviewEl_("div");manualBox.hidden=true;const manualPing=n04ReviewEl_("input");manualPing.type="number";manualPing.min="0.01";manualPing.step="0.01";const manualConfirmed=n04ReviewEl_("input");manualConfirmed.type="checkbox";const ml=n04ReviewEl_("label","依原廠規格人工核對合計坪數");ml.append(manualPing);const mc=n04ReviewEl_("label","我已確認這個總坪數");mc.append(manualConfirmed);manualBox.append(ml,mc);form.append(manualBox);
   const address=n04ReviewEl_("input");address.required=true;address.maxLength=200;address.value=d.documentAddress||"";label("保留地址（依單據核對）",address);
   const note=n04ReviewEl_("textarea");note.maxLength=500;label("備註（選填）",note);
   const fieldBox=n04ReviewEl_("div");form.append(fieldBox);const fields=[];
@@ -59,16 +61,28 @@ function n04FormalHoldForm_(d,stores){
   const add=()=>{if(fields.length<50){manualCount++;addItem({itemId:"manual-"+manualCount,productCode:"",reserveQuantity:null});}};
   if(!fields.length)add();
   const extra=n04ReviewEl_("button","新增漏讀品項");extra.type="button";extra.addEventListener("click",add);form.append(extra);
-  const submit=n04ReviewEl_("button","確認並建立正式保留");submit.type="submit";submit.className="primary-button";form.append(submit);
+  const submit=n04ReviewEl_("button","核算並建立保留／報備");submit.type="submit";submit.className="primary-button";form.append(submit);
   form.addEventListener("submit",async ev=>{
     ev.preventDefault();
     const items=fields.map(v=>({itemId:v.itemId,productCode:v.code.value.trim().toUpperCase(),quantity:v.qty.value===""?null:v.qty.valueAsNumber}));
     const picked=stores.find(st=>st.id===sel.value),msg=document.getElementById("n04ReviewMessage");
     if(!picked||!date.value||!status.value||!address.value.trim()||items.some(i=>!Number.isSafeInteger(i.quantity)||i.quantity<0||i.quantity>5000||(i.quantity>0&&!/^[A-Z0-9][A-Z0-9._-]{1,39}$/.test(i.productCode)))||!items.some(i=>i.quantity>0)){msg.textContent="請核對店家、日期、狀態、地址及實際保留片數。";return;}
     const lines=items.filter(i=>i.quantity>0).map(i=>i.productCode+"："+i.quantity+" 片");
-    if(!window.confirm("正式建立保留紀錄？\n"+picked.name+" / 業務 "+picked.owner+"\n單據日期："+date.value+"\n"+(specialDate?"特殊到期："+specialDate.value:n04FormalDatePreview_(date.value))+"\n"+status.value+"\n"+lines.join("\n")+"\n我已核對原始單據與是否重複；不額外扣 ERP 庫存、不發業務通知。"))return;
     const token=n04ReviewIdentity_,epoch=n04ReviewEpoch_;submit.disabled=true;
-    try{const r=await n04ReviewRequest_({action:"finalizeOcrDraftHold",draftId:d.draftId,revision:d.revision,storeId:picked.id,holdDate:date.value,reservationStatus:status.value,holdAddress:address.value.trim(),note:note.value,items,specialExpiresAt:specialDate?.value||"",specialConfirmed:!!specialCheck?.checked,confirmed:true},token);if(epoch!==n04ReviewEpoch_||token!==n04ReviewIdentity_)return;if(r.ok){await n04ReviewLoad_();msg.textContent=r.message;}else msg.textContent=r.message||"未能確認建單結果，請重新讀取。";}
+    const directReport=status.value==="直接報備";
+    const payload={draftId:d.draftId,revision:d.revision,storeId:picked.id,holdDate:date.value,reservationStatus:directReport?"":status.value,holdAddress:address.value.trim(),note:note.value,items,specialExpiresAt:specialDate?.value||"",specialConfirmed:!!specialCheck?.checked,directReport,manualPing:manualPing.value,manualConfirmed:!manualBox.hidden&&manualConfirmed.checked};
+    try{
+      const policy=await n04ReviewRequest_({...payload,action:"previewOcrHoldPolicy"},token);
+      if(epoch!==n04ReviewEpoch_||token!==n04ReviewIdentity_)return;
+      if(!policy.ok){if(policy.reason==="AREA_UNCONFIRMED"){manualBox.hidden=false;preview.textContent="缺少或有衝突的商品規格："+(policy.unknown||[]).join("、")+"；請依原廠資料確認合計坪數。";}else {const why={PAYMENT_UNCONFIRMED:"請確認是否收訂",DATE_UNCONFIRMED:"請核對單據原始日期",ITEM_UNCONFIRMED:"請核對型號及片數",UNIT_UNCONFIRMED:"箱片換算不明，請核對",AREA_CATALOG_NOT_CONFIGURED:"商品換算來源尚未接通，未建單",AREA_CATALOG_SCHEMA:"商品換算表格式有異動，未建單",EXPIRED_DOCUMENT:"單據期限已過，請選報備或核對",POLICY_UNAVAILABLE:"核算服務暫不可用"};preview.textContent=why[policy.reason]||"尚未核對完成，未建單。";}return;}
+      if(policy.rule==="REPORT_REVIEW"){preview.textContent="七天期限已到，請選「直接報備」，不新增保留。";return;}
+      const effectiveExpiry=!directReport&&specialDate&&specialCheck?.checked?specialDate.value:policy.expiresAt;if(!directReport&&policy.rule==="SEVEN_DAYS"&&effectiveExpiry>policy.expiresAt){preview.textContent="超過 10 坪且未收訂，特殊到期日也不可超過 "+policy.expiresAt;return;}const summary="合計 "+policy.areaPing.toFixed(2)+" 坪｜"+(directReport?"直接報備（不占庫存）":policy.rule==="SEVEN_DAYS"?"最多保留七天，至 "+effectiveExpiry:"保留至 "+effectiveExpiry);
+      preview.textContent=summary;
+      if(!window.confirm((directReport?"建立案場報備？":"建立正式保留紀錄？")+"\n"+picked.name+" / 業務 "+picked.owner+"\n單據日期："+date.value+"\n"+summary+"\n"+lines.join("\n")+"\n我已核對原始單據。"))return;
+      const r=await n04ReviewRequest_({...payload,action:directReport?"finalizeOcrDirectReport":"finalizeOcrDraftHold",confirmed:true},token);
+      if(epoch!==n04ReviewEpoch_||token!==n04ReviewIdentity_)return;
+      if(r.ok){await n04ReviewLoad_();msg.textContent=r.message;}else msg.textContent=r.message||"未能確認結果，請重新讀取。";
+    }
     catch(e){if(epoch===n04ReviewEpoch_)msg.textContent="建單結果未確認，請重新讀取草稿與保留紀錄，不要另建重複案件。";}finally{submit.disabled=false;}
   });
   return panel;
