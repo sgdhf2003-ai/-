@@ -29,7 +29,7 @@ function n04FormalDatePreview_(value){
 function n04FormalHoldForm_(d,stores){
   if(!Array.isArray(stores)||!stores.length)return n04ReviewEl_("p","正式建單目前尚未開放。");
   const panel=n04ReviewEl_("details");panel.className="info-card";
-  panel.append(n04ReviewEl_("summary","正式保留／直接報備（核對）"),n04ReviewEl_("p","確認實際片數；0 代表此品項不保留。系統依庫存表換算坪數；超過 10 坪未收訂最多保留 7 天。直接報備不建立保留。"));
+  panel.append(n04ReviewEl_("summary","正式保留／直接報備（核對）"),n04ReviewEl_("p","確認實際片數；0 代表略過此品項。系統依庫存表換算坪數；超過 10 坪未收訂最多保留 7 天。直接報備不建立保留。"));
   const form=n04ReviewEl_("form");form.className="entry-form";panel.append(form);
   const label=(name,input)=>{const l=n04ReviewEl_("label",name);l.append(input);form.append(l);return input;};
   const search=n04ReviewEl_("input");search.type="search";search.placeholder="輸入店名／編號搜尋";label("搜尋店家",search);
@@ -42,7 +42,8 @@ function n04FormalHoldForm_(d,stores){
   let specialDate=null,specialCheck=null;
   if(d.reservationTiming?.specialTerm){specialDate=n04ReviewEl_("input");specialDate.type="date";specialDate.required=true;label("特殊期限：依單據填寫實際到期日",specialDate);specialCheck=n04ReviewEl_("input");specialCheck.type="checkbox";specialCheck.required=true;label("我已核對單據特殊期限",specialCheck);}
   const status=n04ReviewEl_("select");status.required=true;for(const v of ["","已收訂","未收訂","直接報備"]){const o=n04ReviewEl_("option",v||"請選收訂狀態");o.value=v;status.append(o);}label("收訂／處理方式",status);
-  status.addEventListener("change",()=>{const report=status.value==="直接報備";if(specialDate)specialDate.required=!report;if(specialCheck)specialCheck.required=!report;});
+  if(d.paymentEvidence?.status==="RECEIVED"&&["已收訂","未收訂","直接報備"].includes(d.paymentEvidence.choice)){status.value=d.paymentEvidence.choice;form.append(n04ReviewEl_("p","業助 LINE 已回覆："+status.value+"（正式建單仍須核對）"));}else if(d.paymentEvidence?.status==="CONFLICT")form.append(n04ReviewEl_("p","收到不同收訂回覆，請主管核對。"));
+  const syncSpecial=()=>{const report=status.value==="直接報備";if(specialDate)specialDate.required=!report;if(specialCheck)specialCheck.required=!report;};status.addEventListener("change",syncSpecial);syncSpecial();
   const manualBox=n04ReviewEl_("div");manualBox.hidden=true;const manualPing=n04ReviewEl_("input");manualPing.type="number";manualPing.min="0.01";manualPing.step="0.01";const manualConfirmed=n04ReviewEl_("input");manualConfirmed.type="checkbox";const ml=n04ReviewEl_("label","依原廠規格人工核對合計坪數");ml.append(manualPing);const mc=n04ReviewEl_("label","我已確認這個總坪數");mc.append(manualConfirmed);manualBox.append(ml,mc);form.append(manualBox);
   const address=n04ReviewEl_("input");address.required=true;address.maxLength=200;address.value=d.documentAddress||"";label("保留地址（依單據核對）",address);
   const note=n04ReviewEl_("textarea");note.maxLength=500;label("備註（選填）",note);
@@ -53,20 +54,21 @@ function n04FormalHoldForm_(d,stores){
     const row=n04ReviewEl_("fieldset");row.className="info-card";row.append(n04ReviewEl_("legend",item.description||item.productCode||"補錄漏讀品項"));
     const code=n04ReviewEl_("input");code.type="text";code.maxLength=40;code.value=item.productCode||"";const cl=n04ReviewEl_("label","確認品號");cl.append(code);row.append(cl);
     const qty=n04ReviewEl_("input");qty.type="number";qty.min="0";qty.max="5000";qty.step="1";qty.required=true;qty.inputMode="numeric";if(Number.isSafeInteger(item.reserveQuantity)&&item.reserveQuantity>=0)qty.value=String(item.reserveQuantity);
-    const ml=n04ReviewEl_("label","實際保留片數（0＝不保留）");ml.append(qty);row.append(ml);
+    const ml=n04ReviewEl_("label"),qtyCaption=n04ReviewEl_("span",status.value==="直接報備"?"報備片數（只記錄，不占庫存；0＝略過）":"實際保留片數（0＝不保留）");ml.append(qtyCaption,qty);row.append(ml);
     if(Number.isSafeInteger(item.printedOrderQuantity))row.append(n04ReviewEl_("p","單據辨識片數："+item.printedOrderQuantity+"；勿直接視為保留量。"));
-    fields.push({itemId:item.itemId,code,qty});fieldBox.append(row);
+    fields.push({itemId:item.itemId,code,qty,qtyCaption});fieldBox.append(row);
   }
   for(const item of existing)if(item.itemId)addItem(item);
   const add=()=>{if(fields.length<50){manualCount++;addItem({itemId:"manual-"+manualCount,productCode:"",reserveQuantity:null});}};
   if(!fields.length)add();
+  status.addEventListener("change",()=>{for(const f of fields)f.qtyCaption.textContent=status.value==="直接報備"?"報備片數（只記錄，不占庫存；0＝略過）":"實際保留片數（0＝不保留）";});
   const extra=n04ReviewEl_("button","新增漏讀品項");extra.type="button";extra.addEventListener("click",add);form.append(extra);
   const submit=n04ReviewEl_("button","核算並建立保留／報備");submit.type="submit";submit.className="primary-button";form.append(submit);
   form.addEventListener("submit",async ev=>{
     ev.preventDefault();
     const items=fields.map(v=>({itemId:v.itemId,productCode:v.code.value.trim().toUpperCase(),quantity:v.qty.value===""?null:v.qty.valueAsNumber}));
     const picked=stores.find(st=>st.id===sel.value),msg=document.getElementById("n04ReviewMessage");
-    if(!picked||!date.value||!status.value||!address.value.trim()||items.some(i=>!Number.isSafeInteger(i.quantity)||i.quantity<0||i.quantity>5000||(i.quantity>0&&!/^[A-Z0-9][A-Z0-9._-]{1,39}$/.test(i.productCode)))||!items.some(i=>i.quantity>0)){msg.textContent="請核對店家、日期、狀態、地址及實際保留片數。";return;}
+    if(!picked||!date.value||!status.value||!address.value.trim()||items.some(i=>!Number.isSafeInteger(i.quantity)||i.quantity<0||i.quantity>5000||(i.quantity>0&&!/^[A-Z0-9][A-Z0-9._-]{1,39}$/.test(i.productCode)))||!items.some(i=>i.quantity>0)){msg.textContent="請核對店家、日期、狀態、地址及實際片數（保留或報備）。";return;}
     const lines=items.filter(i=>i.quantity>0).map(i=>i.productCode+"："+i.quantity+" 片");
     const token=n04ReviewIdentity_,epoch=n04ReviewEpoch_;submit.disabled=true;
     const directReport=status.value==="直接報備";
@@ -102,6 +104,7 @@ function n04ReviewDocumentCard_(d,stores){
     row.append(n04ReviewEl_("legend",item.description||item.productCode||"品項待核對"));
     const codeLabel=n04ReviewEl_("label","品號"),code=n04ReviewEl_("input");code.type="text";code.required=true;code.maxLength=40;code.value=item.productCode||"";codeLabel.append(code);row.append(codeLabel);
     const qtyLabel=n04ReviewEl_("label","單據印刷片數"),qty=n04ReviewEl_("input");qty.type="number";qty.required=true;qty.min="1";qty.max="5000";qty.step="1";qty.inputMode="numeric";if(item.printedOrderQuantity!==null)qty.value=String(item.printedOrderQuantity);qtyLabel.append(qty);row.append(qtyLabel);
+    if(item.processingHint===true)row.append(n04ReviewEl_("p",item.quantitySplitConfirmed===true&&Number.isSafeInteger(item.dispatchQuantity)&&Number.isSafeInteger(item.reserveQuantity)?"加工 "+item.dispatchQuantity+" 片；同批保留 "+item.reserveQuantity+" 片；合計 "+(item.dispatchQuantity+item.reserveQuantity)+" 片":"加工／保留片數尚未確認，必須分開核對。"));
     row.append(n04ReviewEl_("p",(item.spec||"規格待核對")+" ｜ "+(item.printedOrderQuantityConfirmed?"已確認單據數量":"待確認")));
     form.append(row);fields.push({itemId:item.itemId,code,qty});
   }

@@ -1,11 +1,11 @@
 
-const CACHE_NAME = "jingyang-manager-pwa-v57-area-policy";
+const CACHE_NAME = "jingyang-manager-pwa-v58-line-payment";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css?v=20260711-task-dashboard-v12",
   "./app.js?v=20261224-area-policy-v1",
-  "./n04-ocr-review.js?v=20261224-area-policy-v1",
+  "./n04-ocr-review.js?v=20261228-line-payment-v1",
   "./store-data.js?v=20260711-task-dashboard-v12",
   "./manifest.webmanifest?v=20260711-task-dashboard-v12",
   "./icons/icon.svg",
