@@ -1,5 +1,5 @@
 
-const CACHE_NAME = "jingyang-manager-pwa-v58-line-payment";
+const CACHE_NAME = "jingyang-manager-pwa-v59-batch-preview";
 const ASSETS = [
   "./",
   "./index.html",

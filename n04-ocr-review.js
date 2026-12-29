@@ -63,6 +63,34 @@ function n04FormalHoldForm_(d,stores){
   if(!fields.length)add();
   status.addEventListener("change",()=>{for(const f of fields)f.qtyCaption.textContent=status.value==="直接報備"?"報備片數（只記錄，不占庫存；0＝略過）":"實際保留片數（0＝不保留）";});
   const extra=n04ReviewEl_("button","新增漏讀品項");extra.type="button";extra.addEventListener("click",add);form.append(extra);
+  const batchPreview=n04ReviewEl_("button","檢查可用批號（唯讀）");batchPreview.type="button";
+  const batchResult=n04ReviewEl_("div");batchResult.setAttribute("aria-live","polite");form.append(batchPreview,batchResult);
+  const clearBatch=()=>batchResult.replaceChildren();
+  fieldBox.addEventListener("input",clearBatch);sel.addEventListener("change",clearBatch);
+  batchPreview.addEventListener("click",async()=>{
+    const items=fields.map(v=>({itemId:v.itemId,productCode:v.code.value.trim().toUpperCase(),quantity:v.qty.value===""?null:v.qty.valueAsNumber}));
+    if(!sel.value||!items.some(i=>i.quantity>0)||items.some(i=>!Number.isSafeInteger(i.quantity)||i.quantity<0||i.quantity>5000||(i.quantity>0&&!/^[A-Z0-9][A-Z0-9._-]{1,39}$/.test(i.productCode)))){batchResult.textContent="請先選擇店家、確認型號與保留片數。";return;}
+    const token=n04ReviewIdentity_,epoch=n04ReviewEpoch_,storeId=sel.value,snapshot=JSON.stringify(items);batchPreview.disabled=true;batchResult.textContent="核對現有庫存與手動保留中…";
+    try{
+      const r=await n04ReviewRequest_({action:"previewOcrHoldPolicy",stockPreview:true,draftId:d.draftId,revision:d.revision,storeId,items},token);
+      if(epoch!==n04ReviewEpoch_||token!==n04ReviewIdentity_)return;
+      const current=fields.map(v=>({itemId:v.itemId,productCode:v.code.value.trim().toUpperCase(),quantity:v.qty.value===""?null:v.qty.valueAsNumber}));
+      if(storeId!==sel.value||snapshot!==JSON.stringify(current)){batchResult.textContent="內容已變更，請重新檢查批號。";return;}
+      batchResult.replaceChildren();
+      if(!r.ok||r.stockMode!=="N10_PREVIEW"||!Array.isArray(r.stockOptions)){batchResult.textContent="暫時無法核對批號，現有保留未變更。";return;}
+      batchResult.append(n04ReviewEl_("strong","批號預覽（不建單、不占庫存）"));
+      for(const item of r.stockOptions){
+        const eligible=(item.options||[]).filter(o=>o.eligible),manual=(item.options||[]).some(o=>o.reason==="EXISTING_MANUAL_REVIEW");
+        const box=n04ReviewEl_("fieldset");box.append(n04ReviewEl_("legend",item.code));
+        if(manual)box.append(n04ReviewEl_("p","已有同店家手動保留，請先對帳，不可重複保留。"));
+        else if(!eligible.length)box.append(n04ReviewEl_("p","無可確認批號或庫存來源待核對。"));
+        else if(eligible.length===1)box.append(n04ReviewEl_("p","唯一候選："+eligible[0].batch+" ｜ 可用 "+eligible[0].available+" 片"));
+        else{const select=n04ReviewEl_("select");const prompt=n04ReviewEl_("option","請核對實際批號（僅預覽）");prompt.value="";select.append(prompt);for(const o of eligible){const opt=n04ReviewEl_("option",o.batch+" ｜ 可用 "+o.available+" 片");opt.value=o.batch;select.append(opt);}box.append(select);}
+        batchResult.append(box);
+      }
+    }catch(e){if(epoch===n04ReviewEpoch_)batchResult.textContent="批號預覽未確認，沒有更動庫存。";}finally{batchPreview.disabled=false;}
+  });
+
   const submit=n04ReviewEl_("button","核算並建立保留／報備");submit.type="submit";submit.className="primary-button";form.append(submit);
   form.addEventListener("submit",async ev=>{
     ev.preventDefault();
@@ -80,7 +108,7 @@ function n04FormalHoldForm_(d,stores){
       if(policy.rule==="REPORT_REVIEW"){preview.textContent="七天期限已到，請選「直接報備」，不新增保留。";return;}
       const effectiveExpiry=!directReport&&specialDate&&specialCheck?.checked?specialDate.value:policy.expiresAt;if(!directReport&&policy.rule==="SEVEN_DAYS"&&effectiveExpiry>policy.expiresAt){preview.textContent="超過 10 坪且未收訂，特殊到期日也不可超過 "+policy.expiresAt;return;}const summary="合計 "+policy.areaPing.toFixed(2)+" 坪｜"+(directReport?"直接報備（不占庫存）":policy.rule==="SEVEN_DAYS"?"最多保留七天，至 "+effectiveExpiry:"保留至 "+effectiveExpiry);
       preview.textContent=summary;
-      if(!window.confirm((directReport?"建立案場報備？":"建立正式保留紀錄？")+"\n"+picked.name+" / 業務 "+picked.owner+"\n單據日期："+date.value+"\n"+summary+"\n"+lines.join("\n")+"\n我已核對原始單據。"))return;
+      if(!window.confirm((directReport?"建立案場報備？":"建立管家保留紀錄？（不額外扣庫存）")+"\n"+picked.name+" / 業務 "+picked.owner+"\n單據日期："+date.value+"\n"+summary+"\n"+lines.join("\n")+"\n我已核對原始單據。"))return;
       const r=await n04ReviewRequest_({...payload,action:directReport?"finalizeOcrDirectReport":"finalizeOcrDraftHold",confirmed:true},token);
       if(epoch!==n04ReviewEpoch_||token!==n04ReviewIdentity_)return;
       if(r.ok){await n04ReviewLoad_();msg.textContent=r.message;}else msg.textContent=r.message||"未能確認結果，請重新讀取。";
