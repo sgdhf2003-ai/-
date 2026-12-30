@@ -1110,86 +1110,22 @@ document.addEventListener("click", (event) => {
       sendCloudWrite("upsertHold", { hold }).catch(console.error);
     }
   }
-  if (actionName === "delete-store") {
-    if (editingStoreId === id) {
-      cancelEditStore();
-    }
-    state.stores = state.stores.filter((store) => store.id !== id);
-    state.holds = state.holds.filter((hold) => hold.storeId !== id);
-    state.photos = state.photos.filter((photo) => photo.storeId !== id);
-    saveState();
-    render();
-    toast("店家與相關資料已刪除");
-    if (getCloudApiUrl()) {
-      pushSnapshotToCloud().catch(console.error);
-    }
-  }
-  if (actionName === "edit-store") {
-    startEditStore(id);
+  if (["delete-store","delete-hold","delete-photo","delete-project","delete-sample","delete-complaint"].includes(actionName)) {
+    const table={"delete-store":"stores","delete-hold":"holds","delete-photo":"photos","delete-project":"projects","delete-sample":"samples","delete-complaint":"complaints"}[actionName];
+    const record=(state[table]||[]).find(x=>x.id===id);
+    if(!record){toast("找不到指定資料");return;}
+    if(table==="photos"){toast("附件需由原管家附件流程核對，不使用整表刪除。");return;}
+    if(!window.confirm("確認刪除這一筆？不刪除關聯庫存或其他單據。"))return;
+    sendCloudWriteWithResponse_({action:"n11DeleteLegacyRecord",table,id,updatedAt:record.updatedAt||"",confirmed:true,sessionToken:state.currentUser?.sessionToken}).then(r=>{
+      if(!r.ok)throw Error(r.message||r.code||r.errorCode||"不可刪除，請核對正式保留流程");
+      state[table]=(state[table]||[]).filter(x=>x.id!==id);saveState();render();toast("單筆已刪除並讀回");
+    }).catch(e=>toast("未確認刪除："+e.message));
     return;
   }
-  if (actionName === "delete-hold") {
-    const before = state.holds.length;
-    state.holds = state.holds.filter((hold) => hold.id !== id);
-    saveState();
-    render();
-    toast(before === state.holds.length ? "找不到這筆保留資料" : "保留提醒已刪除");
-    if (getCloudApiUrl()) {
-      pushSnapshotToCloud().catch(console.error);
-    }
-  }
-  if (actionName === "delete-photo") {
-    const before = state.photos.length;
-    state.photos = state.photos.filter((photo) => photo.id !== id);
-    saveState();
-    render();
-    toast(before === state.photos.length ? "找不到這張照片資料" : "照片資料已刪除");
-    if (getCloudApiUrl()) {
-      pushSnapshotToCloud().catch(console.error);
-    }
-  }
-  if (actionName === "delete-project") {
-    const before = (state.projects || []).length;
-    state.projects = (state.projects || []).filter((proj) => proj.id !== id);
-    saveState();
-    render();
-    toast(before === (state.projects || []).length ? "找不到這筆案場資料" : "案場報備已刪除");
-    if (getCloudApiUrl()) {
-      pushSnapshotToCloud().catch(console.error);
-    }
-  }
-  if (actionName === "edit-project") {
-    startEditProject(id);
-    return;
-  }
-  if (actionName === "delete-sample") {
-    const before = (state.samples || []).length;
-    state.samples = (state.samples || []).filter((s) => s.id !== id);
-    saveState();
-    render();
-    toast(before === (state.samples || []).length ? "找不到這筆樣品展架記錄" : "樣品展架記錄已刪除");
-    if (getCloudApiUrl()) {
-      pushSnapshotToCloud().catch(console.error);
-    }
-  }
-  if (actionName === "edit-sample") {
-    startEditSample(id);
-    return;
-  }
-  if (actionName === "delete-complaint") {
-    const before = (state.complaints || []).length;
-    state.complaints = (state.complaints || []).filter((c) => c.id !== id);
-    saveState();
-    render();
-    toast(before === (state.complaints || []).length ? "找不到這筆客訴資料" : "售後客訴單已刪除");
-    if (getCloudApiUrl()) {
-      pushSnapshotToCloud().catch(console.error);
-    }
-  }
-  if (actionName === "edit-complaint") {
-    startEditComplaint(id);
-    return;
-  }
+  if (actionName === "edit-store") {startEditStore(id);return;}
+  if (actionName === "edit-project") {startEditProject(id);return;}
+  if (actionName === "edit-sample") {startEditSample(id);return;}
+  if (actionName === "edit-complaint") {startEditComplaint(id);return;}
   if (actionName === "reload-frame") {
     reloadFrame(action.dataset.frame);
   }
@@ -1999,26 +1935,12 @@ async function sendCloudAction(action, payload = {}) {
   return { ok: true, message: messages[action] || "雲端指令已送出" };
 }
 
-async function sendCloudWrite(action, payload = {}) {
-  const userContext = state.currentUser ? {
-    username: state.currentUser.username,
-    displayName: state.currentUser.displayName,
-    role: state.currentUser.role,
-    salesOwner: state.currentUser.salesOwner
-  } : null;
-  const body = JSON.stringify({ action, userContext, ...payload });
-  const timeout = new Promise((_, reject) => {
-    window.setTimeout(() => reject(new Error("Google 後台回應逾時，但資料可能已送出，請稍後重新整理 Google Sheet 確認。")), 20000);
-  });
-  await Promise.race([
-    fetch(getCloudApiUrl(), {
-      method: "POST",
-      mode: "no-cors",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body,
-    }),
-    timeout,
-  ]);
+async function sendCloudWrite(action,payload={}) {
+  const token=state.currentUser?.sessionToken;
+  if(!token)throw new Error("請先使用既有帳號登入。");
+  const result=await sendCloudWriteWithResponse_({...payload,action,sessionToken:token});
+  if(!result||result.ok!==true)throw new Error(result?.message||result?.errorCode||"未確認資料更新，請重新讀取。");
+  return result;
 }
 
 async function sendCloudWriteWithResponse_(payload = {}) {

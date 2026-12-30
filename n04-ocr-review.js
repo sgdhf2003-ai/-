@@ -56,48 +56,22 @@ function n04FormalHoldForm_(d,stores){
     const qty=n04ReviewEl_("input");qty.type="number";qty.min="0";qty.max="5000";qty.step="1";qty.required=true;qty.inputMode="numeric";if(Number.isSafeInteger(item.reserveQuantity)&&item.reserveQuantity>=0)qty.value=String(item.reserveQuantity);
     const ml=n04ReviewEl_("label"),qtyCaption=n04ReviewEl_("span",status.value==="直接報備"?"報備片數（只記錄，不占庫存；0＝略過）":"實際保留片數（0＝不保留）");ml.append(qtyCaption,qty);row.append(ml);
     if(Number.isSafeInteger(item.printedOrderQuantity))row.append(n04ReviewEl_("p","單據辨識片數："+item.printedOrderQuantity+"；勿直接視為保留量。"));
-    fields.push({itemId:item.itemId,code,qty,qtyCaption});fieldBox.append(row);
+    const lotLabel=n04ReviewEl_("label","實際保留批號"),lot=n04ReviewEl_("select");lotLabel.hidden=true;lotLabel.append(lot);row.append(lotLabel);
+    code.addEventListener("input",()=>{lot.replaceChildren();lotLabel.hidden=true;});
+    fields.push({itemId:item.itemId,code,qty,qtyCaption,lot,lotLabel});fieldBox.append(row);
   }
   for(const item of existing)if(item.itemId)addItem(item);
   const add=()=>{if(fields.length<50){manualCount++;addItem({itemId:"manual-"+manualCount,productCode:"",reserveQuantity:null});}};
   if(!fields.length)add();
-  status.addEventListener("change",()=>{for(const f of fields)f.qtyCaption.textContent=status.value==="直接報備"?"報備片數（只記錄，不占庫存；0＝略過）":"實際保留片數（0＝不保留）";});
+  status.addEventListener("change",()=>{for(const f of fields){f.qtyCaption.textContent=status.value==="直接報備"?"報備片數（只記錄，不占庫存；0＝略過）":"實際保留片數（0＝不保留）";if(status.value==="直接報備")f.lotLabel.hidden=true;}});
   const extra=n04ReviewEl_("button","新增漏讀品項");extra.type="button";extra.addEventListener("click",add);form.append(extra);
-  const batchPreview=n04ReviewEl_("button","檢查可用批號（唯讀）");batchPreview.type="button";
-  const batchResult=n04ReviewEl_("div");batchResult.setAttribute("aria-live","polite");form.append(batchPreview,batchResult);
-  const clearBatch=()=>batchResult.replaceChildren();
-  fieldBox.addEventListener("input",clearBatch);sel.addEventListener("change",clearBatch);
-  batchPreview.addEventListener("click",async()=>{
-    const items=fields.map(v=>({itemId:v.itemId,productCode:v.code.value.trim().toUpperCase(),quantity:v.qty.value===""?null:v.qty.valueAsNumber}));
-    if(!sel.value||!items.some(i=>i.quantity>0)||items.some(i=>!Number.isSafeInteger(i.quantity)||i.quantity<0||i.quantity>5000||(i.quantity>0&&!/^[A-Z0-9][A-Z0-9._-]{1,39}$/.test(i.productCode)))){batchResult.textContent="請先選擇店家、確認型號與保留片數。";return;}
-    const token=n04ReviewIdentity_,epoch=n04ReviewEpoch_,storeId=sel.value,snapshot=JSON.stringify(items);batchPreview.disabled=true;batchResult.textContent="核對現有庫存與手動保留中…";
-    try{
-      const r=await n04ReviewRequest_({action:"previewOcrHoldPolicy",stockPreview:true,draftId:d.draftId,revision:d.revision,storeId,items},token);
-      if(epoch!==n04ReviewEpoch_||token!==n04ReviewIdentity_)return;
-      const current=fields.map(v=>({itemId:v.itemId,productCode:v.code.value.trim().toUpperCase(),quantity:v.qty.value===""?null:v.qty.valueAsNumber}));
-      if(storeId!==sel.value||snapshot!==JSON.stringify(current)){batchResult.textContent="內容已變更，請重新檢查批號。";return;}
-      batchResult.replaceChildren();
-      if(!r.ok||r.stockMode!=="N10_PREVIEW"||!Array.isArray(r.stockOptions)){batchResult.textContent="暫時無法核對批號，現有保留未變更。";return;}
-      batchResult.append(n04ReviewEl_("strong","批號預覽（不建單、不占庫存）"));
-      for(const item of r.stockOptions){
-        const eligible=(item.options||[]).filter(o=>o.eligible),manual=(item.options||[]).some(o=>o.reason==="EXISTING_MANUAL_REVIEW");
-        const box=n04ReviewEl_("fieldset");box.append(n04ReviewEl_("legend",item.code));
-        if(manual)box.append(n04ReviewEl_("p","已有同店家手動保留，請先對帳，不可重複保留。"));
-        else if(!eligible.length)box.append(n04ReviewEl_("p","無可確認批號或庫存來源待核對。"));
-        else if(eligible.length===1)box.append(n04ReviewEl_("p","唯一候選："+eligible[0].batch+" ｜ 可用 "+eligible[0].available+" 片"));
-        else{const select=n04ReviewEl_("select");const prompt=n04ReviewEl_("option","請核對實際批號（僅預覽）");prompt.value="";select.append(prompt);for(const o of eligible){const opt=n04ReviewEl_("option",o.batch+" ｜ 可用 "+o.available+" 片");opt.value=o.batch;select.append(opt);}box.append(select);}
-        batchResult.append(box);
-      }
-    }catch(e){if(epoch===n04ReviewEpoch_)batchResult.textContent="批號預覽未確認，沒有更動庫存。";}finally{batchPreview.disabled=false;}
-  });
-
   const submit=n04ReviewEl_("button","核算並建立保留／報備");submit.type="submit";submit.className="primary-button";form.append(submit);
   form.addEventListener("submit",async ev=>{
     ev.preventDefault();
     const items=fields.map(v=>({itemId:v.itemId,productCode:v.code.value.trim().toUpperCase(),quantity:v.qty.value===""?null:v.qty.valueAsNumber}));
     const picked=stores.find(st=>st.id===sel.value),msg=document.getElementById("n04ReviewMessage");
     if(!picked||!date.value||!status.value||!address.value.trim()||items.some(i=>!Number.isSafeInteger(i.quantity)||i.quantity<0||i.quantity>5000||(i.quantity>0&&!/^[A-Z0-9][A-Z0-9._-]{1,39}$/.test(i.productCode)))||!items.some(i=>i.quantity>0)){msg.textContent="請核對店家、日期、狀態、地址及實際片數（保留或報備）。";return;}
-    const lines=items.filter(i=>i.quantity>0).map(i=>i.productCode+"："+i.quantity+" 片");
+    let lines=items.filter(i=>i.quantity>0).map(i=>i.productCode+"："+i.quantity+" 片");
     const token=n04ReviewIdentity_,epoch=n04ReviewEpoch_;submit.disabled=true;
     const directReport=status.value==="直接報備";
     const payload={draftId:d.draftId,revision:d.revision,storeId:picked.id,holdDate:date.value,reservationStatus:directReport?"":status.value,holdAddress:address.value.trim(),note:note.value,items,specialExpiresAt:specialDate?.value||"",specialConfirmed:!!specialCheck?.checked,directReport,manualPing:manualPing.value,manualConfirmed:!manualBox.hidden&&manualConfirmed.checked};
@@ -108,10 +82,28 @@ function n04FormalHoldForm_(d,stores){
       if(policy.rule==="REPORT_REVIEW"){preview.textContent="七天期限已到，請選「直接報備」，不新增保留。";return;}
       const effectiveExpiry=!directReport&&specialDate&&specialCheck?.checked?specialDate.value:policy.expiresAt;if(!directReport&&policy.rule==="SEVEN_DAYS"&&effectiveExpiry>policy.expiresAt){preview.textContent="超過 10 坪且未收訂，特殊到期日也不可超過 "+policy.expiresAt;return;}const summary="合計 "+policy.areaPing.toFixed(2)+" 坪｜"+(directReport?"直接報備（不占庫存）":policy.rule==="SEVEN_DAYS"?"最多保留七天，至 "+effectiveExpiry:"保留至 "+effectiveExpiry);
       preview.textContent=summary;
-      if(!window.confirm((directReport?"建立案場報備？":"建立管家保留紀錄？（不額外扣庫存）")+"\n"+picked.name+" / 業務 "+picked.owner+"\n單據日期："+date.value+"\n"+summary+"\n"+lines.join("\n")+"\n我已核對原始單據。"))return;
+      if(!directReport&&["N10","N10_PREVIEW"].includes(policy.stockMode)){
+        let incomplete=false,manual=false;
+        for(const i of items){
+          if(i.quantity===0)continue;
+          const f=fields.find(x=>x.itemId===i.itemId),opts=policy.stockOptions?.find(x=>x.itemId===i.itemId)?.options||[],selected=f.lot.value;
+          const eligible=opts.filter(o=>o.eligible===true);manual=manual||opts.some(o=>o.reason==="EXISTING_MANUAL_REVIEW");
+          f.lot.replaceChildren();const prompt=n04ReviewEl_("option","請確認批號");prompt.value="";f.lot.append(prompt);
+          for(const opt of eligible){const o=n04ReviewEl_("option",opt.batch+" ｜ 可用 "+opt.available+" 片");o.value=opt.batch;f.lot.append(o);}
+          f.lotLabel.hidden=false;f.lot.value=eligible.some(o=>o.batch===selected)?selected:(eligible.length===1?eligible[0].batch:"");
+          if(!f.lot.value){incomplete=true;continue;}
+          i.batch=f.lot.value;i.batchConfirmed=true;
+        }
+        if(manual){msg.textContent="原庫存已有相同店家手動保留，請先對帳，不重複保留。";return;}
+        if(incomplete){msg.textContent="請選擇每個品項的實際批號；若沒有可用批號，請核對庫存。";return;}
+        if(policy.stockMode==="N10_PREVIEW"){msg.textContent="批號與庫存已核算；目前僅預覽，未建立保留或扣庫存。";return;}
+        payload.stockConfirmed=true;
+        lines=items.filter(i=>i.quantity>0).map(i=>i.productCode+"："+i.quantity+" 片｜批號 "+i.batch);
+      }
+      if(!window.confirm((directReport?"建立案場報備？":"建立正式保留紀錄？")+"\n"+picked.name+" / 業務 "+picked.owner+"\n單據日期："+date.value+"\n"+summary+"\n"+lines.join("\n")+"\n我已核對原始單據。"))return;
       const r=await n04ReviewRequest_({...payload,action:directReport?"finalizeOcrDirectReport":"finalizeOcrDraftHold",confirmed:true},token);
       if(epoch!==n04ReviewEpoch_||token!==n04ReviewIdentity_)return;
-      if(r.ok){await n04ReviewLoad_();msg.textContent=r.message;}else msg.textContent=r.message||"未能確認結果，請重新讀取。";
+      if(r.ok){await n04ReviewLoad_();msg.textContent=r.message||(r.stockCommitted&&r.managerProjected?"已正式保留，庫存及管家已核對。":"已完成。");}else msg.textContent=r.message||(r.code==="EXISTING_MANUAL_REVIEW"?"原庫存已有手動保留，請先對帳，不重複保留。":r.code==="MANAGER_PROJECTION_PENDING"?"庫存已確認，管家紀錄待同步；請勿另建重複案件。":"未能確認結果，請重新讀取。");
     }
     catch(e){if(epoch===n04ReviewEpoch_)msg.textContent="建單結果未確認，請重新讀取草稿與保留紀錄，不要另建重複案件。";}finally{submit.disabled=false;}
   });
@@ -188,8 +180,40 @@ async function n04ReviewLoad_(){
   if(!n04ReviewIdentity_)return;
   const token=n04ReviewIdentity_,epoch=++n04ReviewEpoch_,list=document.getElementById("n04ReviewList"),msg=document.getElementById("n04ReviewMessage");
   list.replaceChildren();msg.textContent="讀取草稿中…";
-  try{const r=await n04ReviewRequest_({action:"listOcrDraftReview"},token);if(epoch!==n04ReviewEpoch_||token!==n04ReviewIdentity_)return;if(!r.ok||!Array.isArray(r.drafts))throw Error("READ_FAILED");for(const d of r.drafts)list.append(n04ReviewCard_(d,r.storeOptions||[]));msg.textContent=r.drafts.length?"請核對單據品項與數量（未正式保留）":"目前沒有待核對草稿。";}
+  try{const r=await n04ReviewRequest_({action:"listOcrDraftReview"},token);if(epoch!==n04ReviewEpoch_||token!==n04ReviewIdentity_)return;if(!r.ok||!Array.isArray(r.drafts))throw Error("READ_FAILED");for(const d of r.drafts)list.append(n04ReviewCard_(d,r.storeOptions||[]));list.append(n11OutboundPanel_(token,epoch));msg.textContent=r.drafts.length?"請核對單據品項與數量（未正式保留）":"目前沒有待核對草稿。";}
   catch(e){if(epoch===n04ReviewEpoch_)msg.textContent="無法讀取草稿，請重新登入後重試；草稿資料未因讀取失敗而刪除。";}
 }
 document.getElementById("n04ReviewLoad")?.addEventListener("click",n04ReviewLoad_);
 n04ReviewSyncAccess_();
+
+function n11OutboundPanel_(token,epoch){
+ const box=n04ReviewEl_("details");box.className="info-card";
+ box.append(n04ReviewEl_("summary","出貨與加工核對"));
+ const list=n04ReviewEl_("div"),message=n04ReviewEl_("p","僅處理已接庫存台帳的保留，不重扣實體庫存。");box.append(message,list);
+ const load=n04ReviewEl_("button","讀取今天實際出貨候選");load.type="button";box.append(load);
+ const valid=()=>token===n04ReviewIdentity_&&epoch===n04ReviewEpoch_;
+ const req=async p=>{const r=await n04ReviewRequest_(p,token);if(!r.ok)throw Error(r.message||r.code||r.errorCode||"需核對");return r;};
+ const field=(parent,t,type="text")=>{const lab=n04ReviewEl_("label",t),x=n04ReviewEl_("input");x.type=type;x.required=true;lab.append(x);parent.append(lab);return x;};
+ const check=(parent,label)=>{const x=field(parent,label,"checkbox");return x;};
+ const make=(row,processing)=>{
+  const f=n04ReviewEl_("form");f.className="entry-form";f.append(n04ReviewEl_("p",row.customer+"｜"+row.site+"｜"+(row.stockKey||row.model+"｜"+row.lot)+"｜"+(processing?"加工中 "+row.processing+" 片":"倉庫 "+row.warehouse+" "+row.date+"｜登記 "+row.aggregate+"｜剩餘 "+row.remaining+" 片")));
+  const doc=field(f,"實際完成的出貨單號"),line=field(f,"單據項次"),q=field(f,"實際出貨片數","number");q.min=1;q.max=processing?row.processing:row.remaining;q.step=1;
+  let purpose=null,location=null,date=null;if(processing){date=field(f,"實際交付日期","date");}else{purpose=n04ReviewEl_("select");for(const v of [["FULL","全數出貨"],["PARTIAL","部分出貨"],["PROCESSING","送加工"]]){const o=n04ReviewEl_("option",v[1]);o.value=v[0];purpose.append(o)}f.append(purpose);location=field(f,"加工廠名稱（送加工時必填）");location.required=false;}
+  const verified=check(f,processing?"已確認實際交付此案場":"已確認實際出貨、單據店家/地址/型號/批號吻合、庫存已登記");
+  const b=n04ReviewEl_("button","確認並更新");b.type="submit";f.append(b);
+  f.addEventListener("submit",async ev=>{ev.preventDefault();if(!valid()||!verified.checked||!Number.isSafeInteger(q.valueAsNumber)||q.valueAsNumber<1)return;b.disabled=true;
+    try{let r;if(processing){r=await req({action:"n11ProcessingComplete",holdId:row.holdId,documentId:doc.value.trim(),lineId:line.value.trim(),quantity:q.valueAsNumber,actualDate:date.value,completed:true,customerConfirmed:true});}
+      else{const prepared=await req({action:"n11PrepareOutbound",...row});await req({action:"n11ChooseOutbound",token:prepared.token,choice:purpose.value});r=await req({action:"n11ConfirmOutbound",token:prepared.token,documentId:doc.value.trim(),lineId:line.value.trim(),quantity:q.valueAsNumber,destination:location.value.trim(),completed:true,warehousePosted:true,customerConfirmed:true});}
+      if(valid()){message.textContent="已確認讀回；沒有重扣實體庫存。";f.remove();}}
+    catch(e){if(valid())message.textContent="尚未確認完成："+e.message+"；先重新讀取，勿重複建立。";}finally{b.disabled=false;}
+  });list.append(f);
+ };
+ load.onclick=async()=>{if(!valid())return;load.disabled=true;try{const r=await req({action:"n11ListOutbound"});if(!valid())return;list.replaceChildren();for(const row of r.rows||[])make(row,false);for(const row of r.processing||[])make(row,true);
+    for(const h of (r.holds||[]).filter(v=>v.remaining>0&&!v.processing)){
+      const c=n04ReviewEl_("p",h.customer+"｜"+h.model+"｜保留 "+h.remaining+"片｜到期 "+h.expiry),btn=n04ReviewEl_("button","取消保留");btn.type="button";c.append(btn);
+      const execute=async(kind,ids)=>{if(!window.confirm("確認實際沒有待出貨或加工，才釋放原台帳保留？"))return;try{const v=await req({action:"n11OwnerLifecycle",actionType:kind,draftId:h.draftId,holdIds:ids,confirmed:true,noPendingMovement:true});message.textContent="作業已讀回；未更改實體庫存。";}catch(e){message.textContent="未確認："+e.message;}};
+      btn.onclick=()=>execute("CANCEL",[h.holdId]);
+      if(h.rule==="SEVEN_DAYS"&&h.payment==="未收訂"){const e=n04ReviewEl_("button","到期轉報備");e.type="button";e.onclick=()=>execute("EXPIRE_TO_REPORT",(r.holds||[]).filter(x=>x.draftId===h.draftId&&x.remaining>0).map(x=>x.holdId));c.append(e);}list.append(c);
+    }message.textContent=(r.rows?.length||r.processing?.length)?"依已完成單據核對，不依倉庫登記量直接扣除。":"沒有符合已接庫存台帳的候選。";}catch(e){if(valid())message.textContent=e.message;}finally{load.disabled=false;}};
+ return box;
+}
